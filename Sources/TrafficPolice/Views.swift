@@ -771,12 +771,22 @@ struct AboutView: View {
             Text("Version \(Updater.version)").font(.callout.monospacedDigit()).foregroundStyle(.secondary)
             Text("Shows which apps on this Mac use the internet, how much, and how close you are to your data cap")
                 .multilineTextAlignment(.center).foregroundStyle(.secondary).frame(maxWidth: 360)
-            Divider().frame(width: 240).padding(.vertical, 4)
             HStack {
                 UpdateButton()
                 Link("View on GitHub", destination: Updater.repo).buttonStyle(.bordered)
             }
-            Text("Made by NRVL at NRVL Labs")
+            .padding(.top, 4)
+            VStack(spacing: 4) {
+                Text("An NRVL Apps Product").font(.title3.weight(.semibold))
+                Text("Created by NRVL in NRVL Labs").foregroundStyle(.secondary)
+                Link("Free and open source under the MIT License", destination: Updater.repo.appendingPathComponent("blob/main/LICENSE"))
+                    .font(.callout).padding(.top, 6)
+            }
+            .frame(width: 360)
+            .padding(.vertical, 18)
+            .background(RoundedRectangle(cornerRadius: 12).fill(Color.signal.opacity(0.1)))
+            .overlay(RoundedRectangle(cornerRadius: 12).strokeBorder(Color.signal.opacity(0.35)))
+            .padding(.vertical, 8)
             Text("Usage data stays on this Mac. The app contacts GitHub only to check for and download updates")
                 .font(.caption).foregroundStyle(.secondary)
         }

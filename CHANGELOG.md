@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.3.2
+
+- About page: new NRVL Apps credit, and a link to the open source license.
+
 ## 0.3.1
 
 - **Clearer helper names:** "node" and "python3.12" now show as "Node.js" and "Python". When an app brings its own copy, the row names that app, such as "LM Studio (Node.js)". Past traffic is relabelled too.

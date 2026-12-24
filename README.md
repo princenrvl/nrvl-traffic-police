@@ -1,6 +1,8 @@
 # Traffic Police
 
-A macOS menu bar app that shows which apps use the internet, how much, and how close you are to your data cap. Made by NRVL at NRVL Labs.
+A macOS menu bar app that shows which apps use the internet, how much, and how close you are to your data cap.
+
+**An NRVL Apps Product.** Created by NRVL in NRVL Labs. Free and open source under the [MIT License](LICENSE).
 
 ## Install
 
@@ -40,4 +42,4 @@ To release: raise the version in `Resources/Info.plist`, add a section to `CHANG
 
 ## License
 
-[MIT](LICENSE)
+Open source under the [MIT License](LICENSE): use it, change it and share it, as long as you keep the copyright notice.
