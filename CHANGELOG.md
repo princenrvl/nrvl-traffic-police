@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.3.1
+
+- **Clearer helper names:** "node" and "python3.12" now show as "Node.js" and "Python". When an app brings its own copy, the row names that app, such as "LM Studio (Node.js)". Past traffic is relabelled too.
+
 ## 0.3.0
 
 - **Click to explore:** click a day or a network in Overview to see which apps used it. Click any app for its own chart, networks and location on disk.

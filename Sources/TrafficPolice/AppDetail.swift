@@ -66,6 +66,8 @@ struct AppDetail: View {
         if app.id == Sampler.other.id { return "Traffic that crossed the network but couldn't be matched to an app: connections too short to catch, and the overhead of sending data." }
         if app.id.contains("/WebKit.framework/") { return "macOS loads web pages for Safari, Mail, Outlook and others in one shared helper, com.apple.WebKit.Networking. This traffic was recorded before Traffic Police could tell which app it was for, or its owner couldn't be found." }
         if app.name.hasSuffix("(macOS)") { return "Part of macOS. Its real name is \((app.id as NSString).lastPathComponent)." }
+        if app.name.hasSuffix("(Node.js)") || app.name.hasSuffix("(Python)") { return "This app does some of its work through its own copy of \(app.name.hasSuffix("(Python)") ? "Python" : "Node.js")." }
+        if app.name == "Node.js" || app.name == "Python" { return "Runs scripts for other tools. Traffic Police can't tell which script used this data." }
         return nil
     }
 }

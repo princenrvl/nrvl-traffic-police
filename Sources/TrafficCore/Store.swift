@@ -129,7 +129,8 @@ public final class Store {
             rows.append((id, AppIdentity.displayName(id: id, name: Self.text(st, 1) ?? ""), Self.text(st, 2),
                          Usage(bytesIn: Self.u64(st, 3), bytesOut: Self.u64(st, 4))))
         }
-        return Dictionary(grouping: rows) { $0.bundle ?? "tool:" + $0.name }.values.map { g in
+        // Python ships both as an app and as a plain program.
+        return Dictionary(grouping: rows) { $0.name == "Python" ? "tool:Python" : $0.bundle ?? "tool:" + $0.name }.values.map { g in
             AppUsage(ids: g.map(\.id).sorted(), name: g[0].name, bundlePath: g[0].bundle,
                      usage: g.reduce(into: Usage()) { $0.bytesIn += $1.usage.bytesIn; $0.bytesOut += $1.usage.bytesOut })
         }

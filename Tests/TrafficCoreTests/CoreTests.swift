@@ -89,7 +89,7 @@ final class CoreTests: XCTestCase {
 
     func testOnlyWebKitUsesOwner() {
         let r = AppResolver(path: { $0 == 1 ? "/usr/local/bin/node" : self.duck }, owner: { _ in 2 }, start: { _ in nil })
-        XCTAssertEqual(r.resolve(pid: 1, fallbackName: "node").name, "node")
+        XCTAssertEqual(r.resolve(pid: 1, fallbackName: "node").name, "Node.js")
     }
 
     func testDisplayNames() {
@@ -252,8 +252,28 @@ final class CoreTests: XCTestCase {
         XCTAssertEqual(name(webkit), "Web content (app unknown)")
         XCTAssertEqual(name("/usr/libexec/rapportd"), "Handoff & nearby devices (macOS)")
         XCTAssertEqual(name("/Users/me/.local/share/sometool/versions/2.1.346"), "sometool", "a version number is not a name")
-        XCTAssertEqual(name("/opt/homebrew/bin/node"), "node")
+        XCTAssertEqual(name("/opt/homebrew/Cellar/node/26.9.0/bin/node"), "Node.js")
+        XCTAssertEqual(name("/Users/me/Projects/x/.venv/bin/python3.12"), "Python")
+        XCTAssertEqual(name("/Users/me/.lmstudio/apps/x/.internal/utils/node"), "LM Studio (Node.js)", "a bundled copy names its owner")
+        XCTAssertEqual(name("/Users/me/.sometool/bin/node"), "sometool (Node.js)")
+        XCTAssertEqual(name("/Users/me/Library/Application Support/Some App/bin/node"), "Some App (Node.js)")
+        XCTAssertEqual(name("/Users/me/.local/share/x/bin/python3"), "Python", "a shared folder is not an owner")
+        XCTAssertEqual(name("/Users/me/.sometool/bin/helper"), "helper", "only shared runtimes need an owner")
         XCTAssertEqual(name("/Users/me/rapportd"), "rapportd", "only the real macOS service gets the macOS label")
+    }
+
+    func testPythonAppAndToolAreOneRow() throws {
+        let path = NSTemporaryDirectory() + "tp-\(UUID()).sqlite"
+        defer { try? FileManager.default.removeItem(atPath: path) }
+        let s = try Store(path: path, calendar: utc)
+        let t = date(2026, 12, 8, 10)
+        s.record(at: t, network: "Home", rows: [
+            (AppIdentity(path: "/opt/x/Python.app/Contents/MacOS/Python", fallbackName: "x"), 100, 0),
+            (AppIdentity(path: "/opt/x/bin/python3.12", fallbackName: "x"), 5, 0),
+        ])
+        let apps = s.apps(from: date(2026, 12, 8), to: date(2026, 12, 9))
+        XCTAssertEqual(apps.map(\.name), ["Python"])
+        XCTAssertEqual(apps.first?.usage.bytesIn, 105)
     }
 
     func testSameNameToolsMergeAndFilter() throws {
