@@ -142,14 +142,9 @@ public struct AppIdentity: Hashable {
             let bundle = String(path[..<r.lowerBound]) + ".app"
             self.init(id: bundle, name: ((bundle as NSString).lastPathComponent as NSString).deletingPathExtension, bundlePath: bundle)
         } else {
-            self.init(id: path, name: Self.displayNames[path] ?? (path as NSString).lastPathComponent, bundlePath: nil)
+            self.init(id: path, name: Self.displayName(id: path, name: (path as NSString).lastPathComponent), bundlePath: nil)
         }
     }
-
-    private static let displayNames = [
-        "/usr/libexec/nsurlsessiond": "Background downloads (macOS)",
-        "/usr/sbin/mDNSResponder": "DNS & local discovery (macOS)",
-    ]
 
     /// A VPN / bonding process that re-sends other apps' tunnel traffic over Wi-Fi or wired.
     /// Counting it as well would count that traffic twice.

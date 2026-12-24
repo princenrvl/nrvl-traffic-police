@@ -9,7 +9,9 @@ public struct Usage: Hashable {
 }
 
 public struct AppUsage: Identifiable, Hashable {
-    public let id: String
+    public var id: String { ids[0] }
+    /// Saved identities behind this row; more than one when versions of the same tool are merged.
+    public let ids: [String]
     public let name: String
     public let bundlePath: String?
     public let usage: Usage
@@ -94,10 +96,10 @@ public final class Store {
 
     // MARK: reading. Ranges are [from, to).
 
-    public func total(from: Date, to: Date, network: String? = nil) -> Usage {
+    public func total(from: Date, to: Date, network: String? = nil, apps: [String]? = nil) -> Usage {
         var u = Usage()
-        run("SELECT COALESCE(SUM(bytes_in),0), COALESCE(SUM(bytes_out),0) FROM hour_usage WHERE hour BETWEEN ?1 AND ?2 AND (?3 IS NULL OR ssid=?3)",
-            hourRange(from, to) + [network]) { st in u = Usage(bytesIn: Self.u64(st, 0), bytesOut: Self.u64(st, 1)) }
+        run("SELECT COALESCE(SUM(bytes_in),0), COALESCE(SUM(bytes_out),0) FROM hour_usage WHERE hour BETWEEN ?1 AND ?2 AND (?3 IS NULL OR ssid=?3)\(Self.inApps)",
+            hourRange(from, to) + [network, Self.json(apps)]) { st in u = Usage(bytesIn: Self.u64(st, 0), bytesOut: Self.u64(st, 1)) }
         return u
     }
 
@@ -108,27 +110,36 @@ public final class Store {
         return found
     }
 
-    /// Per-app totals, biggest first. `minuteLevel` reads the minute table (for windows shorter than an hour).
+    /// Limits a query to the ids in ?4, a JSON list, or to nothing when it is NULL.
+    private static let inApps = " AND (?4 IS NULL OR app IN (SELECT value FROM json_each(?4)))"
+    private static func json(_ ids: [String]?) -> String? { ids.flatMap { try? String(decoding: JSONEncoder().encode($0), as: UTF8.self) } }
+
+    /// Per-app totals, biggest first. Command-line tools with the same name are one row. `minuteLevel` reads the minute table (for windows shorter than an hour).
     public func apps(from: Date, to: Date, network: String? = nil, minuteLevel: Bool = false) -> [AppUsage] {
         let (table, col, range): (String, String, [Any?]) = minuteLevel
             ? ("minute_usage", "minute", [Int64(from.timeIntervalSince1970 / 60), Int64(to.timeIntervalSince1970 / 60)])
             : ("hour_usage", "hour", hourRange(from, to))
-        var out: [AppUsage] = []
+        var rows: [(id: String, name: String, bundle: String?, usage: Usage)] = []
         run("""
             SELECT a.id, a.name, a.bundle_path, SUM(u.bytes_in), SUM(u.bytes_out) FROM \(table) u JOIN apps a ON a.id=u.app
             WHERE u.\(col) BETWEEN ?1 AND ?2 AND (?3 IS NULL OR u.ssid=?3)
             GROUP BY a.id ORDER BY SUM(u.bytes_in+u.bytes_out) DESC
             """, range + [network]) { st in
-            out.append(AppUsage(id: Self.text(st, 0) ?? "", name: Self.text(st, 1) ?? "", bundlePath: Self.text(st, 2),
-                                usage: Usage(bytesIn: Self.u64(st, 3), bytesOut: Self.u64(st, 4))))
+            let id = Self.text(st, 0) ?? ""
+            rows.append((id, AppIdentity.displayName(id: id, name: Self.text(st, 1) ?? ""), Self.text(st, 2),
+                         Usage(bytesIn: Self.u64(st, 3), bytesOut: Self.u64(st, 4))))
         }
-        return out
+        return Dictionary(grouping: rows) { $0.bundle ?? "tool:" + $0.name }.values.map { g in
+            AppUsage(ids: g.map(\.id).sorted(), name: g[0].name, bundlePath: g[0].bundle,
+                     usage: g.reduce(into: Usage()) { $0.bytesIn += $1.usage.bytesIn; $0.bytesOut += $1.usage.bytesOut })
+        }
+        .sorted { ($0.usage.total, $1.id) > ($1.usage.total, $0.id) }
     }
 
-    public func buckets(from: Date, to: Date, network: String? = nil, byDay: Bool) -> [Bucket] {
+    public func buckets(from: Date, to: Date, network: String? = nil, apps: [String]? = nil, byDay: Bool) -> [Bucket] {
         var out: [Bucket] = []
-        run("SELECT \(byDay ? "hour/100" : "hour"), SUM(bytes_in), SUM(bytes_out) FROM hour_usage WHERE hour BETWEEN ?1 AND ?2 AND (?3 IS NULL OR ssid=?3) GROUP BY 1 ORDER BY 1",
-            hourRange(from, to) + [network]) { st in
+        run("SELECT \(byDay ? "hour/100" : "hour"), SUM(bytes_in), SUM(bytes_out) FROM hour_usage WHERE hour BETWEEN ?1 AND ?2 AND (?3 IS NULL OR ssid=?3)\(Self.inApps) GROUP BY 1 ORDER BY 1",
+            hourRange(from, to) + [network, Self.json(apps)]) { st in
             let k = sqlite3_column_int64(st, 0)
             if let d = self.date(fromKey: byDay ? k * 100 : k) {
                 out.append(Bucket(start: d, usage: Usage(bytesIn: Self.u64(st, 1), bytesOut: Self.u64(st, 2))))
@@ -155,12 +166,7 @@ public final class Store {
         return out
     }
 
-    public func upload(app: String, from: Date, to: Date) -> UInt64 {
-        var v: UInt64 = 0
-        run("SELECT COALESCE(SUM(bytes_out),0) FROM hour_usage WHERE app=?1 AND hour BETWEEN ?2 AND ?3",
-            [app] + hourRange(from, to)) { st in v = Self.u64(st, 0) }
-        return v
-    }
+    public func upload(apps: [String], from: Date, to: Date) -> UInt64 { total(from: from, to: to, apps: apps).bytesOut }
 
     /// Minute granularity only covers what the minute table still holds (see pruneMinutes).
     public func export(from: Date, to: Date, granularity: Granularity) -> [ExportRow] {
@@ -176,14 +182,14 @@ public final class Store {
             ? [Int64(from.timeIntervalSince1970 / 60), Int64(to.timeIntervalSince1970 / 60) - 1]
             : hourRange(from, to)
         let sql = """
-            SELECT \(period), a.name, u.ssid, SUM(u.bytes_in), SUM(u.bytes_out)
+            SELECT \(period), a.name, u.ssid, SUM(u.bytes_in), SUM(u.bytes_out), a.id
             FROM \(minute ? "minute_usage" : "hour_usage") u JOIN apps a ON a.id=u.app
             WHERE u.\(minute ? "minute" : "hour") BETWEEN ?1 AND ?2
             GROUP BY 1, u.app, u.ssid ORDER BY 1, SUM(u.bytes_in+u.bytes_out) DESC
             """
         var out: [ExportRow] = []
         run(sql, args) { st in
-            out.append(ExportRow(period: Self.text(st, 0) ?? "", app: Self.text(st, 1) ?? "", network: Self.text(st, 2) ?? "",
+            out.append(ExportRow(period: Self.text(st, 0) ?? "", app: AppIdentity.displayName(id: Self.text(st, 5) ?? "", name: Self.text(st, 1) ?? ""), network: Self.text(st, 2) ?? "",
                                  bytesIn: Self.u64(st, 3), bytesOut: Self.u64(st, 4)))
         }
         return out
@@ -239,7 +245,9 @@ public final class Store {
 
 public enum Exporter {
     public static func csv(_ rows: [ExportRow]) -> Data {
-        func esc(_ s: String) -> String { s.contains(where: { ",\"\n".contains($0) }) ? "\"" + s.replacingOccurrences(of: "\"", with: "\"\"") + "\"" : s }
+        // Wi-Fi names are chosen by strangers: a leading quote stops a spreadsheet running one as a formula.
+        func safe(_ s: String) -> String { s.first.map { "=+-@\t\r".contains($0) } == true ? "'" + s : s }
+        func esc(_ raw: String) -> String { let s = safe(raw); return s.contains(where: { ",\"\n".contains($0) }) ? "\"" + s.replacingOccurrences(of: "\"", with: "\"\"") + "\"" : s }
         let lines = ["period,app,network,bytes_in,bytes_out"]
             + rows.map { [esc($0.period), esc($0.app), esc($0.network), String($0.bytesIn), String($0.bytesOut)].joined(separator: ",") }
         return Data((lines.joined(separator: "\n") + "\n").utf8)

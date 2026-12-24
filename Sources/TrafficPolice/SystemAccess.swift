@@ -1,6 +1,7 @@
 import AppKit
 import CoreLocation
 import ServiceManagement
+import TrafficCore
 
 /// Location permission, needed only so macOS reveals the Wi-Fi network name.
 @Observable final class LocationAccess: NSObject, CLLocationManagerDelegate {
@@ -46,21 +47,39 @@ import ServiceManagement
     func locationManager(_ m: CLLocationManager, didFailWithError error: Error) {}
 }
 
-/// Open at login through the system Login Items list.
+/// Open at login: the system Login Items list, or a LaunchAgent when macOS refuses this app there.
 @Observable final class LoginItem {
-    var enabled = SMAppService.mainApp.status == .enabled
+    private static let agent = LoginAgent(label: "com.nrvl.trafficpolice.login")
+    var enabled = SMAppService.mainApp.status == .enabled || agent.installed
     var needsApproval = SMAppService.mainApp.status == .requiresApproval
     var error: String?
 
     func set(_ on: Bool) {
-        do {
-            if on { try SMAppService.mainApp.register() } else { try SMAppService.mainApp.unregister() }
-            error = nil
-        } catch {
-            self.error = error.localizedDescription
+        error = nil
+        do { on ? try turnOn() : try turnOff() } catch { self.error = error.localizedDescription }
+        needsApproval = on && SMAppService.mainApp.status == .requiresApproval && !Self.agent.installed
+        enabled = SMAppService.mainApp.status == .enabled || Self.agent.installed
+    }
+
+    private func turnOn() throws {
+        let app = Bundle.main.bundleURL
+        guard !app.path.hasPrefix("/Volumes/"), !app.path.contains("/AppTranslocation/") else {
+            throw CocoaError(.fileWriteVolumeReadOnly, userInfo: [NSLocalizedDescriptionKey: "Move Traffic Police to Applications first."])
         }
-        enabled = SMAppService.mainApp.status == .enabled
-        needsApproval = SMAppService.mainApp.status == .requiresApproval
+        do {
+            try SMAppService.mainApp.register()
+            try Self.agent.remove() // never both, or the app opens twice
+        } catch {
+            // Turned off by the user in System Settings: that choice stands until they change it there.
+            guard SMAppService.mainApp.status != .requiresApproval else { return }
+            // macOS answers "Operation not permitted" to some apps without an Apple signature.
+            try Self.agent.install(app: app)
+        }
+    }
+
+    private func turnOff() throws {
+        try Self.agent.remove()
+        if SMAppService.mainApp.status == .enabled { try SMAppService.mainApp.unregister() }
     }
 
     func openSettings() { SMAppService.openSystemSettingsLoginItems() }

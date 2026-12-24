@@ -72,9 +72,9 @@ final class CoreTests: XCTestCase {
     func testWebKitFallback() {
         var owner: Int32?, ownerPath: String?
         let r = AppResolver(path: { $0 == 1 ? self.webkit : ownerPath }, owner: { _ in owner }, start: { _ in nil })
-        XCTAssertEqual(r.resolve(pid: 1, fallbackName: "w").name, "com.apple.WebKit.Networking")
+        XCTAssertEqual(r.resolve(pid: 1, fallbackName: "w").name, "Web content (app unknown)")
         owner = 2 // owner known, but its path cannot be read
-        XCTAssertEqual(r.resolve(pid: 1, fallbackName: "w").name, "com.apple.WebKit.Networking")
+        XCTAssertEqual(r.resolve(pid: 1, fallbackName: "w").name, "Web content (app unknown)")
         ownerPath = duck
         XCTAssertEqual(r.resolve(pid: 1, fallbackName: "w").name, "DuckDuckGo", "a failed lookup must not be remembered")
     }
@@ -230,6 +230,57 @@ final class CoreTests: XCTestCase {
         s.record(at: date(2026, 12, 8, 10), network: "Home", rows: [(AppIdentity(id: "a", name: "a", bundlePath: nil), 1, 1)])
         XCTAssertFalse(s.hasUsage(before: date(2026, 12, 8, 10)))
         XCTAssertTrue(s.hasUsage(before: date(2026, 12, 8, 11)))
+    }
+
+    func testLoginAgent() throws {
+        let dir = URL(fileURLWithPath: NSTemporaryDirectory()).appendingPathComponent("tp-\(UUID())/LaunchAgents")
+        defer { try? FileManager.default.removeItem(at: dir.deletingLastPathComponent()) }
+        let agent = LoginAgent(label: "test.login", directory: dir)
+        XCTAssertFalse(agent.installed)
+        try agent.install(app: URL(fileURLWithPath: "/Applications/Traffic Police.app"))
+        XCTAssertTrue(agent.installed)
+        let plist = NSDictionary(contentsOf: dir.appendingPathComponent("test.login.plist"))
+        XCTAssertEqual(plist?["ProgramArguments"] as? [String], ["/usr/bin/open", "-g", "/Applications/Traffic Police.app"])
+        XCTAssertEqual(plist?["RunAtLoad"] as? Bool, true)
+        try agent.remove()
+        XCTAssertFalse(agent.installed)
+        XCTAssertNoThrow(try agent.remove())
+    }
+
+    func testFriendlyNames() {
+        func name(_ path: String) -> String { AppIdentity(path: path, fallbackName: "x").name }
+        XCTAssertEqual(name(webkit), "Web content (app unknown)")
+        XCTAssertEqual(name("/usr/libexec/rapportd"), "Handoff & nearby devices (macOS)")
+        XCTAssertEqual(name("/Users/me/.local/share/sometool/versions/2.1.346"), "sometool", "a version number is not a name")
+        XCTAssertEqual(name("/opt/homebrew/bin/node"), "node")
+        XCTAssertEqual(name("/Users/me/rapportd"), "rapportd", "only the real macOS service gets the macOS label")
+    }
+
+    func testSameNameToolsMergeAndFilter() throws {
+        let path = NSTemporaryDirectory() + "tp-\(UUID()).sqlite"
+        defer { try? FileManager.default.removeItem(atPath: path) }
+        let s = try Store(path: path, calendar: utc)
+        func tool(_ v: String) -> AppIdentity { AppIdentity(path: "/x/sometool/versions/\(v)", fallbackName: "x") }
+        let safari = AppIdentity(path: "/Applications/Safari.app/Contents/MacOS/Safari", fallbackName: "x")
+        let t = date(2026, 12, 8, 10)
+        s.record(at: t, network: "Home", rows: [(tool("1.0"), 100, 1), (tool("1.1"), 50, 1), (safari, 120, 0)])
+        s.record(at: t, network: "Cafe", rows: [(tool("1.1"), 7, 0)])
+        let from = date(2026, 12, 8), to = date(2026, 12, 9)
+        let apps = s.apps(from: from, to: to)
+        XCTAssertEqual(apps.map(\.name), ["sometool", "Safari"])
+        XCTAssertEqual(apps[0].usage, Usage(bytesIn: 157, bytesOut: 2))
+        XCTAssertEqual(apps[0].ids.count, 2)
+        XCTAssertEqual(s.total(from: from, to: to, apps: apps[0].ids), Usage(bytesIn: 157, bytesOut: 2))
+        XCTAssertEqual(s.total(from: from, to: to, network: "Cafe", apps: apps[0].ids).bytesIn, 7)
+        XCTAssertEqual(s.buckets(from: from, to: to, apps: apps[1].ids, byDay: true).map(\.usage.total), [120])
+        XCTAssertEqual(s.upload(apps: apps[0].ids, from: from, to: to), 2)
+        XCTAssertEqual(s.export(from: from, to: to, granularity: .day).filter { $0.app == "sometool" }.count, 3)
+    }
+
+    /// Wi-Fi names are chosen by strangers; a spreadsheet must not run one as a formula.
+    func testCSVNeutralisesFormulas() {
+        let csv = String(decoding: Exporter.csv([ExportRow(period: "2026", app: "@SUM(1)", network: "=HYPERLINK(\"http://x\")", bytesIn: 1, bytesOut: 2)]), as: UTF8.self)
+        XCTAssertTrue(csv.contains("2026,'@SUM(1),\"'=HYPERLINK(\"\"http://x\"\")\",1,2"), csv)
     }
 
     func testStoreRoundTrip() throws {

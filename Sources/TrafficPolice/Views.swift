@@ -29,7 +29,7 @@ struct MainView: View {
             .navigationSplitViewColumnWidth(170)
         } detail: {
             switch pane ?? .overview {
-            case .overview: OverviewView()
+            case .overview: OverviewView(openSettings: { pane = .settings })
             case .live: LiveView()
             case .history: HistoryView()
             case .settings: SettingsView()
@@ -126,11 +126,12 @@ struct Stat<Footer: View>: View {
 
 struct AppIcon: View {
     let bundlePath: String?
+    var size: CGFloat = 16
     var body: some View {
         if let bundlePath {
-            Image(nsImage: NSWorkspace.shared.icon(forFile: bundlePath)).resizable().frame(width: 16, height: 16)
+            Image(nsImage: NSWorkspace.shared.icon(forFile: bundlePath)).resizable().frame(width: size, height: size)
         } else {
-            Image(systemName: "terminal").font(.system(size: 12)).frame(width: 16, height: 16).foregroundStyle(.secondary)
+            Image(systemName: "terminal").font(.system(size: size * 0.75)).frame(width: size, height: size).foregroundStyle(.secondary)
         }
     }
 }
@@ -165,6 +166,9 @@ struct RankedRow<Leading: View>: View {
 struct AppList: View {
     let apps: [AppUsage]
     var showFlow = true
+    /// When set, clicking a row opens that app's detail for these dates.
+    var range: (from: Date, to: Date)?
+    @State private var opened: AppUsage?
     var body: some View {
         // Real apps lead; the unattributed remainder sits quietly at the end.
         let real = apps.filter { $0.id != Sampler.other.id }
@@ -172,13 +176,40 @@ struct AppList: View {
         let top = Double(max(real.first?.usage.total ?? ordered.first?.usage.total ?? 1, 1))
         VStack(spacing: 12) {
             ForEach(Array(ordered.enumerated()), id: \.element.id) { i, a in
-                RankedRow(name: a.name,
+                let row = RankedRow(name: a.name,
                           detail: showFlow ? "↓ \(Fmt.bytes(a.usage.bytesIn))  ↑ \(Fmt.bytes(a.usage.bytesOut))" : nil,
                           total: a.usage.total, fraction: min(1, Double(a.usage.total) / top), leads: i == 0 && !real.isEmpty) {
                     AppIcon(bundlePath: a.bundlePath)
                 }
-                .help(a.id)
+                if range != nil {
+                    Button { opened = a } label: { row }.buttonStyle(RowButton()).help("Show details for \(a.name)")
+                } else {
+                    row.help(AppDetail.about(a) ?? a.name)
+                }
             }
+        }
+        .sheet(item: $opened) { a in
+            if let range { AppDetail(app: a, from: range.from, to: range.to) }
+        }
+    }
+}
+
+/// A whole row as a button, lit on hover so it reads as clickable.
+struct RowButton: ButtonStyle {
+    var on = false
+    func makeBody(configuration: Configuration) -> some View { Row(configuration: configuration, on: on) }
+
+    private struct Row: View {
+        let configuration: Configuration
+        let on: Bool
+        @State private var hovering = false
+        var body: some View {
+            configuration.label
+                .contentShape(Rectangle())
+                .background(RoundedRectangle(cornerRadius: 6)
+                    .fill(on ? Color.signal.opacity(0.18) : Color.primary.opacity(configuration.isPressed ? 0.1 : hovering ? 0.05 : 0))
+                    .padding(-5))
+                .onHover { hovering = $0 }
         }
     }
 }
@@ -213,20 +244,21 @@ struct UsageBars: View {
     }
 }
 
-/// Download above the line, upload below; today at full strength.
+/// Download above the line, upload below; the selected day, or today, at full strength.
 struct MirroredDays: View {
     let days: [Bucket]
     let today: Date
+    var selected: Date?
 
     var body: some View {
         let cal = Calendar.current
         Chart {
             ForEach(days) { b in
-                let isToday = cal.isDate(b.start, inSameDayAs: today)
+                let strong = cal.isDate(b.start, inSameDayAs: selected ?? today)
                 BarMark(x: .value("Day", b.start, unit: .day), y: .value("Bytes", Double(b.usage.bytesIn)), width: .ratio(0.6))
-                    .foregroundStyle(Color.signal.opacity(isToday ? 1 : 0.5))
+                    .foregroundStyle(Color.signal.opacity(strong ? 1 : 0.5))
                 BarMark(x: .value("Day", b.start, unit: .day), y: .value("Bytes", -Double(b.usage.bytesOut)), width: .ratio(0.6))
-                    .foregroundStyle(Color.primary.opacity(isToday ? 0.45 : 0.2))
+                    .foregroundStyle(Color.primary.opacity(strong ? 0.45 : 0.2))
             }
             RuleMark(y: .value("Zero", 0)).foregroundStyle(Color.primary.opacity(0.2)).lineStyle(StrokeStyle(lineWidth: 1))
         }
@@ -268,6 +300,10 @@ struct MirroredDays: View {
 
 struct OverviewView: View {
     @Environment(Monitor.self) private var m
+    let openSettings: () -> Void
+    @State private var day: Date?
+    @State private var network: String?
+    @State private var hovered: Date?
 
     var body: some View {
         let _ = m.revision
@@ -283,10 +319,15 @@ struct OverviewView: View {
         // Average over days actually tracked this period, not days before the app was installed.
         let trackedFrom = max(start, days.first { $0.usage.total > 0 }?.start ?? todayStart)
         let daysIn = max(1, (cal.dateComponents([.day], from: trackedFrom, to: todayStart).day ?? 0) + 1)
+        // Clicking a day or a network narrows both lists.
+        let from = day ?? start
+        let to = day.map { cal.date(byAdding: .day, value: 1, to: $0)! } ?? end
         let networks = m.store.networks()
-            .map { ($0, m.store.total(from: start, to: end, network: $0).total) }
+            .map { ($0, m.store.total(from: from, to: to, network: $0).total) }
             .filter { $0.1 > 0 }
             .sorted { $0.1 > $1.1 }
+        let apps = day == nil && network == nil ? m.periodApps : m.store.apps(from: from, to: to, network: network)
+        let shown = (hovered ?? day).flatMap { d in days.first { cal.isDate($0.start, inSameDayAs: d) } }
 
         ScrollView {
             VStack(alignment: .leading, spacing: 24) {
@@ -313,22 +354,51 @@ struct OverviewView: View {
                         .frame(width: 200)
                     }
                     if s.capEnabled, s.capBytes > 0 { capCard(s) }
+                    else {
+                        Card {
+                            VStack(alignment: .leading, spacing: 8) {
+                                Text("Data cap").foregroundStyle(.secondary)
+                                Text("Get a warning before you run out").font(.callout)
+                                Button("Set a cap…", action: openSettings)
+                            }
+                        }
+                        .frame(width: 200)
+                    }
                 }
 
                 Card {
                     HStack {
                         Text("Traffic per day").font(.headline.weight(.medium))
+                        if let shown {
+                            Text(shown.start.formatted(.dateTime.weekday(.abbreviated).day().month(.abbreviated))).foregroundStyle(.secondary)
+                            Flow(usage: shown.usage)
+                        } else {
+                            Text("Click a day to see what used it").font(.caption).foregroundStyle(.secondary)
+                        }
                         Spacer()
                         legend("Download", Color.signal)
                         legend("Upload", Color.primary.opacity(0.3))
                     }
-                    MirroredDays(days: days, today: now).frame(height: 260)
+                    MirroredDays(days: days, today: now, selected: day)
+                        .modifier(ChartPointer(hovered: $hovered) { d in
+                            let clicked = cal.startOfDay(for: d)
+                            day = day == clicked ? nil : clicked
+                        })
+                        .frame(height: 260)
+                }
+
+                if day != nil || network != nil {
+                    HStack(spacing: 8) {
+                        Text("Showing").foregroundStyle(.secondary)
+                        if let day { chip(day.formatted(.dateTime.weekday(.wide).day().month(.wide))) { self.day = nil } }
+                        if let network { chip(Self.networkLabel(network)) { self.network = nil } }
+                    }
                 }
 
                 HStack(alignment: .top, spacing: 16) {
                     Card("Top apps") {
-                        if m.periodApps.isEmpty { Text("No traffic recorded yet").foregroundStyle(.secondary) }
-                        else { AppList(apps: Array(m.periodApps.prefix(8))) }
+                        if apps.isEmpty { Text("No traffic recorded").foregroundStyle(.secondary) }
+                        else { AppList(apps: Array(apps.prefix(8)), range: (from, to)) }
                     }
                     Card("By network") {
                         if networks.isEmpty { Text("No traffic recorded yet").foregroundStyle(.secondary) }
@@ -336,11 +406,19 @@ struct OverviewView: View {
                             let top = Double(max(networks[0].1, 1))
                             VStack(spacing: 12) {
                                 ForEach(Array(networks.enumerated()), id: \.element.0) { i, n in
-                                    RankedRow(name: n.0, detail: nil, total: n.1, fraction: Double(n.1) / top, leads: i == 0) {
+                                    Button { network = network == n.0 ? nil : n.0 } label: {
+                                    RankedRow(name: Self.networkLabel(n.0), detail: nil, total: n.1, fraction: Double(n.1) / top, leads: i == 0) {
                                         Image(systemName: Self.networkIcon(n.0)).font(.system(size: 12))
                                             .frame(width: 16, height: 16).foregroundStyle(.secondary)
                                     }
+                                    }
+                                    .buttonStyle(RowButton(on: network == n.0))
+                                    .help("Show only apps on this network")
                                 }
+                            }
+                            if let since = m.countingNoteDate, from < since, networks.contains(where: { $0.0 == "Offline" }) {
+                                Text("“No connection” was recorded while this Mac slept. Before \(since.formatted(.dateTime.day().month(.abbreviated))) it was mostly a counting error, not real usage.")
+                                    .font(.caption).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
                             }
                         }
                     }
@@ -362,6 +440,11 @@ struct OverviewView: View {
             }
         }
         .frame(width: 240)
+    }
+
+    private func chip(_ text: String, clear: @escaping () -> Void) -> some View {
+        Button(action: clear) { Label(text, systemImage: "xmark.circle.fill").labelStyle(.titleAndIcon) }
+            .help("Remove this filter")
     }
 
     private func legend(_ name: String, _ color: Color) -> some View {
@@ -388,6 +471,8 @@ struct OverviewView: View {
         let range = "\(start.formatted(.dateTime.day().month(.abbreviated))) – \(end.addingTimeInterval(-1).formatted(.dateTime.day().month(.abbreviated)))"
         return "\(range) · \(daysLeft) \(daysLeft == 1 ? "day" : "days") left"
     }
+
+    static func networkLabel(_ name: String) -> String { name == "Offline" ? "No connection" : name }
 
     static func networkIcon(_ name: String) -> String {
         switch name {
@@ -432,7 +517,7 @@ struct LiveView: View {
                 }
                 GroupBox("Apps active in the last 10 minutes") {
                     if recent.isEmpty { Text("Nothing yet.").foregroundStyle(.secondary) }
-                    else { AppList(apps: Array(recent.prefix(15))).padding(6) }
+                    else { AppList(apps: Array(recent.prefix(15)), range: (Calendar.current.startOfDay(for: now), now)).padding(6) }
                 }
             }
             .padding()
@@ -449,6 +534,8 @@ struct HistoryView: View {
     @State private var network: String?
     @State private var picked: Date?
     @State private var showExport = false
+    @State private var hovered: Date?
+    @State private var search = ""
 
     var body: some View {
         let _ = m.revision
@@ -459,7 +546,9 @@ struct HistoryView: View {
         let byDay = days > 2
         let total = m.store.total(from: start, to: end, network: network)
         let buckets = m.store.buckets(from: start, to: end, network: network, byDay: byDay)
-        let apps = m.store.apps(from: start, to: end, network: network)
+        let all = m.store.apps(from: start, to: end, network: network)
+        let apps = search.isEmpty ? all : all.filter { $0.name.localizedCaseInsensitiveContains(search) }
+        let shown = hovered.flatMap { d in buckets.last { $0.start <= d } }
 
         ScrollView {
             VStack(alignment: .leading, spacing: 16) {
@@ -478,7 +567,7 @@ struct HistoryView: View {
                     .fixedSize()
                     Picker("Network", selection: $network) {
                         Text("All networks").tag(String?.none)
-                        ForEach(m.store.networks(), id: \.self) { Text($0).tag(String?.some($0)) }
+                        ForEach(m.store.networks(), id: \.self) { Text(OverviewView.networkLabel($0)).tag(String?.some($0)) }
                     }
                     .fixedSize()
                     Spacer()
@@ -492,17 +581,27 @@ struct HistoryView: View {
                 GroupBox(byDay ? "Per day — click a bar to see that day by hour" : "Per hour") {
                     if buckets.isEmpty { Text("No traffic in this range.").foregroundStyle(.secondary).frame(height: 200) }
                     else {
+                        HStack {
+                            if let shown {
+                                Text(shown.start.formatted(byDay ? .dateTime.weekday(.abbreviated).day().month(.abbreviated) : .dateTime.day().month(.abbreviated).hour().minute()))
+                                    .font(.caption)
+                                Flow(usage: shown.usage)
+                            } else { Text("Point at a bar for its numbers").font(.caption).foregroundStyle(.secondary) }
+                            Spacer()
+                        }
+                        .padding(.top, 6)
                         UsageBars(buckets: buckets, unit: byDay ? .day : .hour)
-                            .chartXSelection(value: $picked)
-                            .frame(height: 200).padding(.top, 6)
+                            .modifier(ChartPointer(hovered: $hovered) { picked = $0 })
+                            .frame(height: 200)
                     }
                 }
                 if days <= 62 {
                     GroupBox("Hour by day") { Heatmap(cells: m.store.heatmap(from: start, to: end, network: network)).padding(.top, 6) }
                 }
                 GroupBox("Apps") {
-                    if apps.isEmpty { Text("No apps in this range.").foregroundStyle(.secondary) }
-                    else { AppList(apps: apps).padding(6) }
+                    TextField("Find an app", text: $search).textFieldStyle(.roundedBorder).padding(6)
+                    if apps.isEmpty { Text(search.isEmpty ? "No apps in this range." : "No app matches “\(search)”.").foregroundStyle(.secondary).padding(6) }
+                    else { AppList(apps: apps, range: (start, end)).padding(6) }
                 }
             }
             .padding()
@@ -667,9 +766,7 @@ struct SettingsView: View {
 struct AboutView: View {
     var body: some View {
         VStack(spacing: 12) {
-            Image(systemName: "gauge.with.dots.needle.67percent")
-                .font(.system(size: 44, weight: .light))
-                .foregroundStyle(.secondary)
+            Image(nsImage: NSApp.applicationIconImage).resizable().frame(width: 96, height: 96).accessibilityHidden(true)
             Text("Traffic Police").font(.title2.weight(.semibold))
             Text("Version \(Updater.version)").font(.callout.monospacedDigit()).foregroundStyle(.secondary)
             Text("Shows which apps on this Mac use the internet, how much, and how close you are to your data cap")

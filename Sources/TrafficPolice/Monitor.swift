@@ -162,7 +162,7 @@ final class Monitor {
         for a in store.apps(from: now.addingTimeInterval(-60), to: now, minuteLevel: true) where a.usage.bytesOut >= minMB {
             if let last = anomalyCooldown[a.id], now.timeIntervalSince(last) < 3600 { continue }
             // Unusual = at least 5x this app's average per-minute upload over the last day.
-            let baseline = Double(store.upload(app: a.id, from: now.addingTimeInterval(-86400), to: now)) / 1440
+            let baseline = Double(store.upload(apps: a.ids, from: now.addingTimeInterval(-86400), to: now)) / 1440
             guard Double(a.usage.bytesOut) >= 5 * baseline else { continue }
             anomalyCooldown[a.id] = now
             notify("Unusual upload: \(a.name)", "\(Fmt.bytes(a.usage.bytesOut)) sent in the last minute.")

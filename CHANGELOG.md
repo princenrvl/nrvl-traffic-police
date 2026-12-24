@@ -1,5 +1,16 @@
 # Changelog
 
+## 0.3.0
+
+- **Click to explore:** click a day or a network in Overview to see which apps used it. Click any app for its own chart, networks and location on disk.
+- **Hover for numbers:** point at any bar in the usage charts to read it.
+- **Find an app** by name in History.
+- **Clearer names:** macOS services say what they do, such as "iCloud sync (macOS)", and versions of the same tool are one row.
+- **Open at login** now works when macOS answers "Operation not permitted".
+- "Offline" is now "No connection", with a note about what it means.
+- New app icon.
+- CSV export is safe to open in a spreadsheet even if a Wi-Fi name looks like a formula.
+
 ## 0.2.0
 
 - **Updates:** a notification tells you when a new version is out. See what changed, then click **Update Now**. You can also check from About or the menu bar.
