@@ -52,7 +52,7 @@ It reads macOS's own `nettop` every 2 seconds and compares it with the Wi-Fi and
 ## Build
 
 ```bash
-./build.sh      # build/Traffic Police.app
+./build.sh      # .build/app/Traffic Police.app
 ./make-dmg.sh   # dist/Traffic-Police-<version>.dmg
 swift test
 ```
