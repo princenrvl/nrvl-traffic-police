@@ -1,8 +1,27 @@
-# Traffic Police
+<p align="center">
+  <img src="Resources/icon.png" width="128" alt="Traffic Police icon">
+</p>
 
-A macOS menu bar app that shows which apps use the internet, how much, and how close you are to your data cap.
+<h1 align="center">Traffic Police</h1>
 
-**An NRVL Apps Product.** Created by NRVL in NRVL Labs. Free and open source under the [MIT License](LICENSE).
+<p align="center">
+  <b>See which apps use your internet, how much, and how close you are to your data cap.</b><br>
+  A small, open-source app for the Mac menu bar.
+</p>
+
+<p align="center">
+  <a href="https://github.com/princenrvl/nrvl-traffic-police/releases/latest"><img alt="Download the latest version" src="https://img.shields.io/github/v/release/princenrvl/nrvl-traffic-police?label=download&color=d98a1f"></a>
+  <a href="https://github.com/princenrvl/nrvl-traffic-police/releases"><img alt="Total downloads" src="https://img.shields.io/github/downloads/princenrvl/nrvl-traffic-police/total?label=downloads&color=d98a1f"></a>
+  <img alt="macOS 14 or later" src="https://img.shields.io/badge/macOS-14%2B-111111">
+  <img alt="Apple silicon and Intel" src="https://img.shields.io/badge/Apple%20silicon%20%2B%20Intel-universal-111111">
+  <a href="LICENSE"><img alt="MIT License" src="https://img.shields.io/badge/license-MIT-d98a1f"></a>
+</p>
+
+<p align="center">
+  <b>An NRVL Apps Product.</b> Created by NRVL in NRVL Labs.
+</p>
+
+---
 
 ## Install
 
