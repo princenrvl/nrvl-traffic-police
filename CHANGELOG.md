@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.4.0
+
+- **Speed Test:** a new tab measures your internet speed with Apple's own networkQuality tool, shown on a live meter.
+- **Result card:** share it or save it as an image. It never includes your network's name.
+- A speed test shows in your usage as "Speed test (macOS)" and doesn't set off the unusual upload alert.
+
 ## 0.3.2
 
 - About page: new NRVL Apps credit, and a link to the open source license.

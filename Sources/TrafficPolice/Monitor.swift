@@ -159,7 +159,7 @@ final class Monitor {
         let s = settings
         guard s.anomalyEnabled else { return }
         let minMB = UInt64(max(s.anomalyMB, 1) * 1_000_000)
-        for a in store.apps(from: now.addingTimeInterval(-60), to: now, minuteLevel: true) where a.usage.bytesOut >= minMB {
+        for a in store.apps(from: now.addingTimeInterval(-60), to: now, minuteLevel: true) where a.usage.bytesOut >= minMB && a.id != SpeedTestRun.toolPath {
             if let last = anomalyCooldown[a.id], now.timeIntervalSince(last) < 3600 { continue }
             // Unusual = at least 5x this app's average per-minute upload over the last day.
             let baseline = Double(store.upload(apps: a.ids, from: now.addingTimeInterval(-86400), to: now)) / 1440

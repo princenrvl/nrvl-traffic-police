@@ -4,13 +4,14 @@ import TrafficCore
 import UniformTypeIdentifiers
 
 enum Pane: String, CaseIterable, Identifiable {
-    case overview = "Overview", live = "Live", history = "History", settings = "Settings", about = "About"
+    case overview = "Overview", live = "Live", history = "History", speed = "Speed Test", settings = "Settings", about = "About"
     var id: Self { self }
     var icon: String {
         switch self {
         case .overview: "gauge.medium"
         case .live: "waveform.path.ecg"
         case .history: "calendar"
+        case .speed: "speedometer"
         case .settings: "gearshape"
         case .about: "info.circle"
         }
@@ -32,6 +33,7 @@ struct MainView: View {
             case .overview: OverviewView(openSettings: { pane = .settings })
             case .live: LiveView()
             case .history: HistoryView()
+            case .speed: SpeedTestView()
             case .settings: SettingsView()
             case .about: AboutView()
             }

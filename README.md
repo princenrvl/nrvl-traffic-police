@@ -21,6 +21,10 @@
   <b>An NRVL Apps Product.</b> Created by NRVL in NRVL Labs.
 </p>
 
+<p align="center">
+  <img src="Resources/speed-test.png" width="640" alt="The Speed Test tab: a dial showing a download running at 284 Mbps">
+</p>
+
 ---
 
 ## Install
@@ -36,6 +40,7 @@ Needs macOS 14 or later, on Apple silicon or Intel. The app lives in the menu ba
 - Live download and upload speed in the menu bar
 - Usage per app, by hour, day and network
 - Click a day, network or app to see what's behind the number
+- Speed test with a live meter, and a result card to share or save
 - A data cap with alerts
 - Alerts for unusual uploads
 - CSV and JSON export

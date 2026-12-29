@@ -5,6 +5,7 @@ extension AppIdentity {
     public static func displayName(id: String, name: String) -> String {
         // Every app's web pages load in this shared macOS helper; seen only when its owner can't be found.
         if id.contains("/WebKit.framework/") { return "Web content (app unknown)" }
+        if id == SpeedTestRun.toolPath { return "Speed test (macOS)" }
         if id.hasPrefix("/usr/libexec/") || id.hasPrefix("/usr/sbin/") || id.hasPrefix("/System/"), let s = services[name] { return "\(s) (macOS)" }
         // Some tools name their program after the version ("2.1.346"): use the folder it lives in instead.
         if isVersion(name) {

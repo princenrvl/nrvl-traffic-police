@@ -22,6 +22,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         Updater.shared.start()
     }
 
+    func applicationWillTerminate(_ notification: Notification) { SpeedTester.shared.stop() }
+
     /// Launching the app again (Finder, Spotlight, `open`) shows the main window.
     func applicationShouldHandleReopen(_ sender: NSApplication, hasVisibleWindows: Bool) -> Bool {
         MainWindow.show()
