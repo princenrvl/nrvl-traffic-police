@@ -9,6 +9,7 @@ import UniformTypeIdentifiers
         case idle, running(SpeedProgress), finished(SpeedResult, SpeedCard.Picture?), failed(String)
     }
     var state = State.idle
+    private(set) var history = Monitor.shared.store.speedTests()
     private var run: SpeedTestRun?
 
     func start() {
@@ -22,7 +23,10 @@ import UniformTypeIdentifiers
             MainActor.assumeIsolated {
                 self.run = nil
                 switch result {
-                case .success(let r): self.state = .finished(r, SpeedCard.picture(of: r))
+                case .success(let r):
+                    Monitor.shared.store.recordSpeed(r, network: Monitor.shared.network)
+                    self.history = Monitor.shared.store.speedTests()
+                    self.show(r)
                 case .failure(is CancellationError): self.state = .idle
                 case .failure(let e): self.state = .failed(e.localizedDescription)
                 }
@@ -31,9 +35,21 @@ import UniformTypeIdentifiers
     }
 
     func stop() { run?.cancel() }
+
+    /// Shows a result's card, unless a test is running.
+    func show(_ r: SpeedResult) {
+        if run == nil { state = .finished(r, SpeedCard.picture(of: r)) }
+    }
+
+    /// Deletes one saved test, or all of them.
+    func delete(_ date: Date?) {
+        Monitor.shared.store.deleteSpeed(at: date)
+        history = Monitor.shared.store.speedTests()
+    }
 }
 
 struct SpeedTestView: View {
+    @Environment(Monitor.self) private var m
     private let tester = SpeedTester.shared
     @State private var saveError: String?
 
@@ -73,6 +89,7 @@ struct SpeedTestView: View {
                     Text(message).multilineTextAlignment(.center).frame(maxWidth: 420)
                     Button("Try Again") { tester.start() }.buttonStyle(.borderedProminent).controlSize(.large)
                 }
+                SpeedHistory().frame(maxWidth: 720).padding(.top, 8)
             }
             .padding(32)
             .frame(maxWidth: .infinity)
@@ -80,7 +97,7 @@ struct SpeedTestView: View {
     }
 
     private var dataNote: some View {
-        Text("Takes about 40 seconds. It sends and receives as much as your connection allows, which can be 1 GB or more on a fast one, and that counts toward your data cap.")
+        Text((m.onHotspot ? "You're on a hotspot, so this uses your phone's data. " : "") + "Takes about 40 seconds. It sends and receives as much as your connection allows, which can be 1 GB or more on a fast one, and that counts toward your data cap.")
             .font(.callout).foregroundStyle(.secondary).multilineTextAlignment(.center).frame(maxWidth: 420)
     }
 

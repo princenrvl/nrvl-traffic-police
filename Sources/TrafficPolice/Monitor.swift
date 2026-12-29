@@ -29,6 +29,11 @@ enum MenuBarMode: String, CaseIterable, Identifiable {
     var customAlert: Int { didSet { d.set(customAlert, forKey: "customAlert") } } // 0 = off
     var anomalyEnabled: Bool { didSet { d.set(anomalyEnabled, forKey: "anomalyEnabled") } }
     var anomalyMB: Double { didSet { d.set(anomalyMB, forKey: "anomalyMB") } }
+    var weeklyEnabled: Bool { didSet { d.set(weeklyEnabled, forKey: "weeklyEnabled") } }
+    var hotspotEnabled: Bool { didSet { d.set(hotspotEnabled, forKey: "hotspotEnabled") } }
+    var hotspotMB: Double { didSet { d.set(hotspotMB, forKey: "hotspotMB") } }
+    /// Networks the user marked as hotspots, for phones macOS doesn't recognise as one.
+    var hotspotNetworks: [String] { didSet { d.set(hotspotNetworks, forKey: "hotspotNetworks") } }
     var retentionDays: Int { didSet { d.set(retentionDays, forKey: "retentionDays") } }
 
     init() {
@@ -42,6 +47,10 @@ enum MenuBarMode: String, CaseIterable, Identifiable {
         customAlert = d.integer(forKey: "customAlert")
         anomalyEnabled = d.object(forKey: "anomalyEnabled") as? Bool ?? true
         anomalyMB = d.object(forKey: "anomalyMB") as? Double ?? 50
+        weeklyEnabled = d.object(forKey: "weeklyEnabled") as? Bool ?? true
+        hotspotEnabled = d.object(forKey: "hotspotEnabled") as? Bool ?? true
+        hotspotMB = d.object(forKey: "hotspotMB") as? Double ?? 100
+        hotspotNetworks = d.stringArray(forKey: "hotspotNetworks") ?? []
         retentionDays = d.object(forKey: "retentionDays") as? Int ?? 30
     }
 
@@ -74,6 +83,11 @@ final class Monitor {
     @ObservationIgnored private var lastRefresh = Date.distantPast
     @ObservationIgnored private var lastMinuteCheck = Date.distantPast
     @ObservationIgnored private var anomalyCooldown: [String: Date] = [:]
+    private(set) var hotspot = HotspotSession()
+    private let hotspotDetector = HotspotDetector()
+    /// Marked by the user, or recognised by macOS.
+    var onHotspot: Bool { network != "Offline" && (hotspotDetector.detected || settings.hotspotNetworks.contains(network)) }
+    var hotspotDetected: Bool { hotspotDetector.detected }
     let location = LocationAccess()
     let login = LoginItem()
     @ObservationIgnored private let canNotify = Bundle.main.bundleIdentifier != nil
@@ -90,6 +104,7 @@ final class Monitor {
         defaults.set(since, forKey: "countingSince")
         countingNoteDate = store.hasUsage(before: since) ? since : nil
         if canNotify { UNUserNotificationCenter.current().requestAuthorization(options: [.alert, .sound]) { _, _ in } }
+        hotspotDetector.onChange = { [weak self] in self?.refresh() }
         location.onChange = { [weak self] in Task { @MainActor in self?.refresh() } }
         refresh(Date())
         Task.detached(priority: .utility) { [weak self] in
@@ -117,6 +132,14 @@ final class Monitor {
         let elapsed = max(lastSample.map { now.timeIntervalSince($0) } ?? 2, 0.5)
         lastSample = now
         store.record(at: now, network: network, rows: byApp.map { ($0.key, $0.value.0, $0.value.1) })
+        if onHotspot {
+            let alerts = hotspot.add(byApp.map { ($0.key, $0.value.0 + $0.value.1) }, network: network, limit: UInt64(max(settings.hotspotMB, 1) * 1_000_000))
+            if settings.hotspotEnabled {
+                for a in alerts { notify("\(a.name) is using your hotspot", "\(Fmt.bytes(a.bytes)) since you connected. All apps together: \(Fmt.bytes(hotspot.used)).") }
+            }
+        } else if network != "Offline", hotspot.network != nil {
+            hotspot.leave() // a short drop in the connection keeps the count
+        }
         rateIn = Double(byApp.values.reduce(0) { $0 + $1.0 }) / elapsed
         rateOut = Double(byApp.values.reduce(0) { $0 + $1.1 }) / elapsed
         live.append(LivePoint(date: now, down: rateIn, up: rateOut))
@@ -138,6 +161,7 @@ final class Monitor {
         if now.timeIntervalSince(lastMinuteCheck) >= 60 {
             lastMinuteCheck = now
             checkAnomalies(now)
+            checkWeekly(now)
             store.pruneMinutes(keepDays: settings.retentionDays, now: now)
         }
     }
@@ -167,6 +191,19 @@ final class Monitor {
             anomalyCooldown[a.id] = now
             notify("Unusual upload: \(a.name)", "\(Fmt.bytes(a.usage.bytesOut)) sent in the last minute.")
         }
+    }
+
+    private func checkWeekly(_ now: Date) {
+        let d = UserDefaults.standard, key = "weeklyReported"
+        // The first run only notes where it started: the week before the app knew about summaries isn't news.
+        guard let reported = d.object(forKey: key) as? Date else { return d.set(WeeklySummary.lastWeek(before: now).start, forKey: key) }
+        guard let week = WeeklySummary.due(now: now, reported: reported) else { return }
+        d.set(week.start, forKey: key)
+        if settings.weeklyEnabled, let w = weeklySummary(week) { notify(w.title, w.body) }
+    }
+
+    func weeklySummary(_ week: DateInterval = WeeklySummary.lastWeek(before: Date())) -> WeeklySummary? {
+        WeeklySummary(store: store, week: week, reliableSince: countingNoteDate, format: Fmt.bytes)
     }
 
     func notify(_ title: String, _ body: String) {

@@ -3,7 +3,10 @@
 ## 0.4.0
 
 - **Speed Test:** a new tab measures your internet speed with Apple's own networkQuality tool, shown on a live meter.
+- **Speed history:** every test is saved, with a chart. Click a past test to see its card again.
 - **Result card:** share it or save it as an image. It never includes your network's name.
+- **Hotspot alerts:** a notification when an app uses a lot of data on your phone's hotspot. Set the amount in Settings.
+- **Weekly summary:** a notification at the start of each week with your total, the change from the week before and your top apps.
 - A speed test shows in your usage as "Speed test (macOS)" and doesn't set off the unusual upload alert.
 
 ## 0.3.2

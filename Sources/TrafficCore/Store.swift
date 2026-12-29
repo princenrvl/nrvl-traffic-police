@@ -65,6 +65,8 @@ public final class Store {
                 PRIMARY KEY(minute, app, ssid)) WITHOUT ROWID;
             CREATE TABLE IF NOT EXISTS hour_usage(hour INTEGER, app TEXT, ssid TEXT, bytes_in INTEGER, bytes_out INTEGER,
                 PRIMARY KEY(hour, app, ssid)) WITHOUT ROWID;
+            CREATE TABLE IF NOT EXISTS speed_tests(time INTEGER PRIMARY KEY, network TEXT NOT NULL, down REAL NOT NULL, up REAL NOT NULL,
+                latency REAL, responsiveness TEXT, rpm INTEGER, bytes INTEGER NOT NULL);
             """)
     }
 
@@ -92,6 +94,31 @@ public final class Store {
 
     public func pruneMinutes(keepDays: Int, now: Date = Date()) {
         run("DELETE FROM minute_usage WHERE minute < ?1", [Int64(now.timeIntervalSince1970 / 60) - Int64(keepDays) * 1440])
+    }
+
+    // MARK: speed tests, keyed by the second they finished
+
+    public func recordSpeed(_ r: SpeedResult, network: String) {
+        run("INSERT OR REPLACE INTO speed_tests VALUES(?1,?2,?3,?4,?5,?6,?7,?8)",
+            [Int64(r.date.timeIntervalSince1970), network, r.down, r.up, r.latencyMs, r.responsiveness, r.rpm, r.bytes])
+    }
+
+    /// Newest first.
+    public func speedTests() -> [SpeedRecord] {
+        var out: [SpeedRecord] = []
+        run("SELECT time, network, down, up, latency, responsiveness, rpm, bytes FROM speed_tests ORDER BY time DESC") { st in
+            func has(_ i: Int32) -> Bool { sqlite3_column_type(st, i) != SQLITE_NULL }
+            out.append(SpeedRecord(result: SpeedResult(
+                date: Date(timeIntervalSince1970: Double(sqlite3_column_int64(st, 0))), down: sqlite3_column_double(st, 2), up: sqlite3_column_double(st, 3),
+                latencyMs: has(4) ? sqlite3_column_double(st, 4) : nil, responsiveness: Self.text(st, 5),
+                rpm: has(6) ? Int(sqlite3_column_int64(st, 6)) : nil, bytes: Self.u64(st, 7)), network: Self.text(st, 1) ?? ""))
+        }
+        return out
+    }
+
+    /// Deletes one test, or all of them when `date` is nil.
+    public func deleteSpeed(at date: Date?) {
+        run("DELETE FROM speed_tests WHERE ?1 IS NULL OR time = ?1", [date.map { Int64($0.timeIntervalSince1970) }])
     }
 
     // MARK: reading. Ranges are [from, to).
@@ -229,6 +256,7 @@ public final class Store {
             case let v as Int64: sqlite3_bind_int64(st, idx, v)
             case let v as UInt64: sqlite3_bind_int64(st, idx, Int64(clamping: v))
             case let v as Int: sqlite3_bind_int64(st, idx, Int64(v))
+            case let v as Double: sqlite3_bind_double(st, idx, v)
             case let v as String: sqlite3_bind_text(st, idx, v, -1, SQLITE_TRANSIENT)
             default: sqlite3_bind_null(st, idx)
             }

@@ -64,6 +64,10 @@ struct PopoverView: View {
             .font(.title3.monospacedDigit())
             Text("This \(m.settings.capPeriod.rawValue) · \(Fmt.bytes(m.period.total)) · \(m.network)")
                 .font(.caption).foregroundStyle(.secondary)
+            if m.onHotspot {
+                Label("On a hotspot · \(Fmt.bytes(m.hotspot.used)) used since you connected", systemImage: "personalhotspot")
+                    .font(.caption.weight(.medium)).foregroundStyle(Color.signal)
+            }
             Divider()
             if m.periodApps.isEmpty {
                 Text("No traffic recorded yet. Usage appears within a few seconds.")

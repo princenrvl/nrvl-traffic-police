@@ -730,6 +730,31 @@ struct SettingsView: View {
                 Toggle("Alert when an app suddenly uploads a lot", isOn: $s.anomalyEnabled)
                 Stepper("At least \(Int(s.anomalyMB)) MB in a minute", value: $s.anomalyMB, in: 5...2000, step: 5)
             }
+            Section("Hotspot") {
+                Toggle("Alert when an app uses a lot on a phone hotspot", isOn: $s.hotspotEnabled)
+                Stepper("At \(Int(s.hotspotMB)) MB, then each time it doubles", value: $s.hotspotMB, in: 10...5000, step: 10)
+                if m.hotspotDetected {
+                    LabeledContent("“\(OverviewView.networkLabel(m.network))”", value: "Recognised as a hotspot")
+                } else if m.network != "Offline" {
+                    Toggle("Treat “\(m.network)” as a hotspot", isOn: Binding(
+                        get: { s.hotspotNetworks.contains(m.network) },
+                        set: { on in s.hotspotNetworks.removeAll { $0 == m.network }; if on { s.hotspotNetworks.append(m.network) } }))
+                    if ["Wi-Fi", "Wired", "Other"].contains(m.network) {
+                        Text("Traffic Police can't see this network's own name, so this covers every connection it shows as “\(m.network)”")
+                            .font(.caption).foregroundStyle(.secondary)
+                    }
+                }
+                Text("iPhone hotspots are recognised by themselves. Some Android ones aren't: connect to it, then turn it on here").font(.caption).foregroundStyle(.secondary)
+            }
+            Section("Weekly summary") {
+                Toggle("Send a summary at the start of each week", isOn: $s.weeklyEnabled)
+                if let w = m.weeklySummary() {
+                    Text("\(w.title). \(w.body)").font(.callout).foregroundStyle(.secondary)
+                    Button("Send It Now") { m.notify(w.title, w.body) }
+                } else {
+                    Text("Your first summary comes after a full week").font(.caption).foregroundStyle(.secondary)
+                }
+            }
             Section("General") {
                 Toggle("Open at login", isOn: Binding(get: { m.login.enabled }, set: { m.login.set($0) }))
                 if m.login.needsApproval {

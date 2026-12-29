@@ -60,6 +60,13 @@ public struct SpeedResult: Equatable {
     }
 }
 
+/// A saved test and the network it ran on.
+public struct SpeedRecord: Identifiable, Equatable {
+    public var id: Date { result.date }
+    public let result: SpeedResult
+    public let network: String
+}
+
 public struct SpeedTestError: LocalizedError {
     let message: String
     public var errorDescription: String? { message }
