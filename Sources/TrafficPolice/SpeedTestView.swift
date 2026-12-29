@@ -52,6 +52,7 @@ struct SpeedTestView: View {
     @Environment(Monitor.self) private var m
     private let tester = SpeedTester.shared
     @State private var saveError: String?
+    @State private var shareAnchor = NSView()
 
     var body: some View {
         ScrollView {
@@ -75,9 +76,8 @@ struct SpeedTestView: View {
                         .shadow(color: .black.opacity(0.2), radius: 12, y: 4)
                     HStack(spacing: 12) {
                         if let picture {
-                            ShareLink(item: picture.file, preview: SharePreview("Internet speed", image: Image(nsImage: picture.image))) {
-                                Label("Share…", systemImage: "square.and.arrow.up")
-                            }
+                            Button { share(picture) } label: { Label("Share…", systemImage: "square.and.arrow.up") }
+                                .background(ShareAnchor(view: shareAnchor))
                             Button { save(picture) } label: { Label("Save Image…", systemImage: "square.and.arrow.down") }
                         }
                         Button { tester.start() } label: { Label("Test Again", systemImage: "arrow.clockwise") }
@@ -114,6 +114,14 @@ struct SpeedTestView: View {
         .accessibilityElement(children: .combine)
     }
 
+    /// SwiftUI's ShareLink sends a file as a bare link, which other apps can't open; the system picker sends the image itself.
+    private func share(_ picture: SpeedCard.Picture) {
+        saveError = nil
+        // Written again because macOS clears old temporary files.
+        do { try picture.png.write(to: picture.file) } catch { return saveError = "Could not share: \(error.localizedDescription)" }
+        NSSharingServicePicker(items: [picture.file as NSURL]).show(relativeTo: shareAnchor.bounds, of: shareAnchor, preferredEdge: .minY)
+    }
+
     private func save(_ picture: SpeedCard.Picture) {
         saveError = nil
         let panel = NSSavePanel()
@@ -122,6 +130,13 @@ struct SpeedTestView: View {
         guard panel.runModal() == .OK, let url = panel.url else { return }
         do { try picture.png.write(to: url) } catch { saveError = "Could not save: \(error.localizedDescription)" }
     }
+}
+
+/// Gives the share menu a place to open from.
+private struct ShareAnchor: NSViewRepresentable {
+    let view: NSView
+    func makeNSView(context: Context) -> NSView { view }
+    func updateNSView(_ nsView: NSView, context: Context) {}
 }
 
 /// A three-quarter dial with a needle.
@@ -173,7 +188,6 @@ struct SpeedCard: View {
     private static let amber = Color(red: 0.91, green: 0.64, blue: 0.24)
 
     struct Picture {
-        let image: NSImage
         let png: Data
         let file: URL
     }
@@ -237,7 +251,7 @@ struct SpeedCard: View {
         let stamp = result.date.formatted(.verbatim("\(year: .defaultDigits)-\(month: .twoDigits)-\(day: .twoDigits) at \(hour: .twoDigits(clock: .twentyFourHour, hourCycle: .zeroBased)).\(minute: .twoDigits)", timeZone: .current, calendar: .init(identifier: .gregorian)))
         let file = FileManager.default.temporaryDirectory.appendingPathComponent("Speed Test \(stamp).png")
         guard (try? png.write(to: file)) != nil else { return nil }
-        return Picture(image: NSImage(cgImage: cg, size: NSSize(width: cg.width / 3, height: cg.height / 3)), png: png, file: file)
+        return Picture(png: png, file: file)
     }
 }
 
