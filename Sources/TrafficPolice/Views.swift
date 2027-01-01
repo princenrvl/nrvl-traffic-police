@@ -755,6 +755,28 @@ struct SettingsView: View {
                     Text("Your first summary comes after a full week").font(.caption).foregroundStyle(.secondary)
                 }
             }
+            Section("iPhone or Android (ntfy)") {
+                Toggle("Send alerts and a full weekly report to my phone", isOn: Binding(get: { s.phoneEnabled }, set: { m.setPhone($0) }))
+                if s.phoneEnabled {
+                    HStack {
+                        TextField("Topic", text: $s.phoneTopic).autocorrectionDisabled()
+                        Button("Copy") { NSPasteboard.general.clearContents(); NSPasteboard.general.setString(s.phoneTopic, forType: .string) }
+                    }
+                    Text(Ntfy.isValid(topic: s.phoneTopic) ? "In the ntfy app, tap +, enter this topic and subscribe" : "Use only letters, numbers, - and _")
+                        .font(.caption).foregroundStyle(.secondary)
+                    HStack {
+                        Button("Send a Test") { Task { await m.sendToPhone("Traffic Police is connected", "Alerts and your weekly report will arrive here.", tag: "white_check_mark") } }
+                        Button("Send Last Week's Report") {
+                            if let w = m.weeklySummary() { Task { await m.sendToPhone(w.reportTitle, w.report, tag: "bar_chart") } }
+                        }
+                        .disabled(m.weeklySummary() == nil)
+                    }
+                    .disabled(!Ntfy.isValid(topic: s.phoneTopic))
+                    if !m.phoneStatus.isEmpty { Text(m.phoneStatus).font(.callout).foregroundStyle(.secondary) }
+                }
+                Text("Messages include app names and data amounts, and pass through ntfy.sh. Anyone who knows the topic can read them, so keep it private. Network names are never sent")
+                    .font(.caption).foregroundStyle(.secondary)
+            }
             Section("General") {
                 Toggle("Open at login", isOn: Binding(get: { m.login.enabled }, set: { m.login.set($0) }))
                 if m.login.needsApproval {
@@ -777,7 +799,7 @@ struct SettingsView: View {
             }
             Section("Storage") {
                 Stepper("Keep minute detail for \(s.retentionDays) days", value: $s.retentionDays, in: 7...365)
-                Text("Hourly history is kept forever. Everything stays on this Mac.").font(.caption).foregroundStyle(.secondary)
+                Text("Hourly history is kept forever, on this Mac.").font(.caption).foregroundStyle(.secondary)
                 Button("Show database in Finder") { NSWorkspace.shared.activateFileViewerSelecting([m.dbURL]) }
             }
         }

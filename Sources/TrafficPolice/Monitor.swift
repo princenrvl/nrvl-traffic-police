@@ -34,6 +34,9 @@ enum MenuBarMode: String, CaseIterable, Identifiable {
     var hotspotMB: Double { didSet { d.set(hotspotMB, forKey: "hotspotMB") } }
     /// Networks the user marked as hotspots, for phones macOS doesn't recognise as one.
     var hotspotNetworks: [String] { didSet { d.set(hotspotNetworks, forKey: "hotspotNetworks") } }
+    var phoneEnabled: Bool { didSet { d.set(phoneEnabled, forKey: "phoneEnabled") } }
+    /// The ntfy topic the phone listens to. Works like a password.
+    var phoneTopic: String { didSet { d.set(phoneTopic, forKey: "phoneTopic") } }
     var retentionDays: Int { didSet { d.set(retentionDays, forKey: "retentionDays") } }
 
     init() {
@@ -51,6 +54,8 @@ enum MenuBarMode: String, CaseIterable, Identifiable {
         hotspotEnabled = d.object(forKey: "hotspotEnabled") as? Bool ?? true
         hotspotMB = d.object(forKey: "hotspotMB") as? Double ?? 100
         hotspotNetworks = d.stringArray(forKey: "hotspotNetworks") ?? []
+        phoneEnabled = d.bool(forKey: "phoneEnabled")
+        phoneTopic = d.string(forKey: "phoneTopic") ?? ""
         retentionDays = d.object(forKey: "retentionDays") as? Int ?? 30
     }
 
@@ -88,6 +93,9 @@ final class Monitor {
     /// Marked by the user, or recognised by macOS.
     var onHotspot: Bool { network != "Offline" && (hotspotDetector.detected || settings.hotspotNetworks.contains(network)) }
     var hotspotDetected: Bool { hotspotDetector.detected }
+    /// The outcome of the last message to the phone.
+    private(set) var phoneStatus = ""
+    @ObservationIgnored private var sendingReport = false
     let location = LocationAccess()
     let login = LoginItem()
     @ObservationIgnored private let canNotify = Bundle.main.bundleIdentifier != nil
@@ -135,7 +143,7 @@ final class Monitor {
         if onHotspot {
             let alerts = hotspot.add(byApp.map { ($0.key, $0.value.0 + $0.value.1) }, network: network, limit: UInt64(max(settings.hotspotMB, 1) * 1_000_000))
             if settings.hotspotEnabled {
-                for a in alerts { notify("\(a.name) is using your hotspot", "\(Fmt.bytes(a.bytes)) since you connected. All apps together: \(Fmt.bytes(hotspot.used)).") }
+                for a in alerts { alert("\(a.name) is using your hotspot", "\(Fmt.bytes(a.bytes)) since you connected. All apps together: \(Fmt.bytes(hotspot.used)).") }
             }
         } else if network != "Offline", hotspot.network != nil {
             hotspot.leave() // a short drop in the connection keeps the count
@@ -162,6 +170,7 @@ final class Monitor {
             lastMinuteCheck = now
             checkAnomalies(now)
             checkWeekly(now)
+            checkPhoneReport(now)
             store.pruneMinutes(keepDays: settings.retentionDays, now: now)
         }
     }
@@ -176,7 +185,7 @@ final class Monitor {
         guard let top = crossed.max() else { return }
         fired.formUnion(crossed)
         UserDefaults.standard.set(Array(fired), forKey: key)
-        notify("Data cap \(top)% used", "\(Fmt.bytes(period.total)) of \(Fmt.bytes(s.capBytes)) used this \(s.capPeriod.rawValue).")
+        alert("Data cap \(top)% used", "\(Fmt.bytes(period.total)) of \(Fmt.bytes(s.capBytes)) used this \(s.capPeriod.rawValue).")
     }
 
     private func checkAnomalies(_ now: Date) {
@@ -189,7 +198,7 @@ final class Monitor {
             let baseline = Double(store.upload(apps: a.ids, from: now.addingTimeInterval(-86400), to: now)) / 1440
             guard Double(a.usage.bytesOut) >= 5 * baseline else { continue }
             anomalyCooldown[a.id] = now
-            notify("Unusual upload: \(a.name)", "\(Fmt.bytes(a.usage.bytesOut)) sent in the last minute.")
+            alert("Unusual upload: \(a.name)", "\(Fmt.bytes(a.usage.bytesOut)) sent in the last minute.")
         }
     }
 
@@ -200,6 +209,53 @@ final class Monitor {
         guard let week = WeeklySummary.due(now: now, reported: reported) else { return }
         d.set(week.start, forKey: key)
         if settings.weeklyEnabled, let w = weeklySummary(week) { notify(w.title, w.body) }
+    }
+
+    func setPhone(_ on: Bool) {
+        if on {
+            if settings.phoneTopic.isEmpty { settings.phoneTopic = Ntfy.newTopic() }
+            UserDefaults.standard.set(WeeklySummary.lastWeek(before: Date()).start, forKey: "phoneReported") // the next report is the next full week
+        }
+        phoneStatus = ""
+        settings.phoneEnabled = on
+    }
+
+    /// Marked as sent only once ntfy has it, so a report due while offline goes out later.
+    private func checkPhoneReport(_ now: Date) {
+        let d = UserDefaults.standard, key = "phoneReported"
+        guard settings.phoneEnabled, !sendingReport, let reported = d.object(forKey: key) as? Date,
+              let week = WeeklySummary.due(now: now, reported: reported) else { return }
+        guard let w = weeklySummary(week) else { return d.set(week.start, forKey: key) }
+        sendingReport = true
+        Task {
+            if await sendToPhone(w.reportTitle, w.report, tag: "bar_chart") { d.set(week.start, forKey: key) }
+            sendingReport = false
+        }
+    }
+
+    @discardableResult
+    func sendToPhone(_ title: String, _ message: String, tag: String, urgent: Bool = false) async -> Bool {
+        do {
+            try await Ntfy.send(topic: settings.phoneTopic, title: title, message: message, tag: tag, urgent: urgent)
+            phoneStatus = "Last message sent \(Date().formatted(date: .abbreviated, time: .shortened))"
+            return true
+        } catch {
+            phoneStatus = "Could not send: \(error.localizedDescription)"
+            return false
+        }
+    }
+
+    /// Something unusual: told on the Mac, on the phone, and in the weekly report.
+    private func alert(_ title: String, _ body: String) {
+        store.recordAlert(title, at: Date())
+        notify(title, body)
+        guard settings.phoneEnabled else { return }
+        Task {
+            for _ in 0..<5 {
+                if await sendToPhone(title, body, tag: "warning", urgent: true) { return }
+                try? await Task.sleep(for: .seconds(60))
+            }
+        }
     }
 
     func weeklySummary(_ week: DateInterval = WeeklySummary.lastWeek(before: Date())) -> WeeklySummary? {

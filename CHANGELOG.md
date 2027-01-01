@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.5.0
+
+- **Alerts on your phone:** unusual uploads, hotspot use and data cap alerts can also go to the free ntfy app. Turn it on in Settings.
+- **Full weekly report on your phone:** total, change from the week before, every day, top apps, unusual activity and average internet speed.
+
 ## 0.4.0
 
 - **Speed Test:** a new tab measures your internet speed with Apple's own networkQuality tool, shown on a live meter.

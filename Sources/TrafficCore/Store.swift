@@ -67,6 +67,7 @@ public final class Store {
                 PRIMARY KEY(hour, app, ssid)) WITHOUT ROWID;
             CREATE TABLE IF NOT EXISTS speed_tests(time INTEGER PRIMARY KEY, network TEXT NOT NULL, down REAL NOT NULL, up REAL NOT NULL,
                 latency REAL, responsiveness TEXT, rpm INTEGER, bytes INTEGER NOT NULL);
+            CREATE TABLE IF NOT EXISTS alerts(time INTEGER NOT NULL, title TEXT NOT NULL);
             """)
     }
 
@@ -94,6 +95,21 @@ public final class Store {
 
     public func pruneMinutes(keepDays: Int, now: Date = Date()) {
         run("DELETE FROM minute_usage WHERE minute < ?1", [Int64(now.timeIntervalSince1970 / 60) - Int64(keepDays) * 1440])
+    }
+
+    // MARK: alerts, kept for the weekly report
+
+    public func recordAlert(_ title: String, at date: Date) {
+        run("INSERT INTO alerts VALUES(?1,?2)", [Int64(date.timeIntervalSince1970), title])
+    }
+
+    /// Oldest first.
+    public func alerts(from: Date, to: Date) -> [(date: Date, title: String)] {
+        var out: [(date: Date, title: String)] = []
+        run("SELECT time, title FROM alerts WHERE time >= ?1 AND time < ?2 ORDER BY time", [Int64(from.timeIntervalSince1970), Int64(to.timeIntervalSince1970)]) { st in
+            out.append((Date(timeIntervalSince1970: Double(sqlite3_column_int64(st, 0))), Self.text(st, 1) ?? ""))
+        }
+        return out
     }
 
     // MARK: speed tests, keyed by the second they finished

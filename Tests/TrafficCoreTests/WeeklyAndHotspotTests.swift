@@ -43,6 +43,68 @@ final class WeeklyAndHotspotTests: XCTestCase {
         }
     }
 
+    func testFullReport() throws {
+        try withStore { s, _ in
+            s.record(at: date(1, 4, 10), network: "Secret Wi-Fi", rows: [(app("Safari"), 100_000_000, 0)])
+            s.record(at: date(1, 12, 10), network: "Secret Wi-Fi", rows: [(app("Safari"), 90_000_000, 10_000_000), (Sampler.other, 50_000_000, 0)])
+            s.record(at: date(1, 17, 23), network: "Secret Wi-Fi", rows: [(app("Mail"), 50_000_000, 0)])
+            s.recordAlert("Before the week", at: date(1, 10, 23))
+            s.recordAlert("Unusual upload: Safari", at: date(1, 12, 10))
+            s.recordAlert("After the week", at: date(1, 18))
+            for h in [1, 2] { s.recordSpeed(SpeedResult(date: date(1, 13, h), down: Double(h) * 100, up: 50, latencyMs: nil, responsiveness: nil, rpm: nil, bytes: 0), network: "Secret Wi-Fi") }
+            let w = try XCTUnwrap(WeeklySummary(store: s, week: DateInterval(start: date(1, 11), end: date(1, 18)), reliableSince: nil, calendar: cal, format: mb))
+            XCTAssertEqual(w.reportTitle, "Weekly internet report, 11 Jan to 17 Jan")
+            XCTAssertEqual(w.report, """
+                200 MB used
+                ↓ 190 MB down, ↑ 10 MB up
+                100% more than the week before.
+
+                DAY BY DAY
+                Mon 11 Jan: 0 MB
+                Tue 12 Jan: 150 MB (busiest)
+                Wed 13 Jan: 0 MB
+                Thu 14 Jan: 0 MB
+                Fri 15 Jan: 0 MB
+                Sat 16 Jan: 0 MB
+                Sun 17 Jan: 50 MB
+
+                TOP APPS
+                1. Safari: 100 MB (50%)
+                2. Mail: 50 MB (25%)
+
+                UNUSUAL ACTIVITY
+                Tue 10:00 Unusual upload: Safari
+
+                INTERNET SPEED
+                ↓ 150 Mbps, ↑ 50 Mbps
+                Average of 2 tests
+                """)
+        }
+    }
+
+    func testReportFitsOneNtfyMessage() throws {
+        try withStore { s, _ in
+            let long = String(repeating: "é", count: 300)
+            for i in 0..<9 {
+                s.record(at: date(1, 12, i), network: "Home", rows: [(app("\(i)\(long)"), 5_000_000, 0)])
+                s.recordAlert(long, at: date(1, 12, i))
+            }
+            let w = try XCTUnwrap(WeeklySummary(store: s, week: DateInterval(start: date(1, 11), end: date(1, 18)), reliableSince: nil, calendar: cal, format: mb))
+            XCTAssertLessThan(w.report.utf8.count, 4096, "ntfy turns longer messages into a file")
+            XCTAssertTrue(w.report.contains("and 4 earlier"))
+        }
+    }
+
+    func testNtfyTopicAndRequest() throws {
+        XCTAssertTrue(Ntfy.isValid(topic: Ntfy.newTopic()))
+        XCTAssertNotEqual(Ntfy.newTopic(), Ntfy.newTopic())
+        for bad in ["", "has space", "a/b", String(repeating: "a", count: 65)] { XCTAssertFalse(Ntfy.isValid(topic: bad)) }
+        let r = try Ntfy.request(topic: "abc", title: "Café ↑", message: "x", tag: "warning", urgent: true)
+        let j = try XCTUnwrap(JSONSerialization.jsonObject(with: r.httpBody!) as? [String: Any])
+        XCTAssertEqual(j["topic"] as? String, "abc"); XCTAssertEqual(j["title"] as? String, "Café ↑"); XCTAssertEqual(j["priority"] as? Int, 4)
+        XCTAssertFalse(r.url!.absoluteString.contains("abc"), "the topic stays out of the address")
+    }
+
     func testWeeklySkipsComparisonWithAPartialFirstWeek() throws {
         try withStore { s, _ in
             s.record(at: date(1, 9, 10), network: "Home", rows: [(app("Safari"), 1_000_000, 0)]) // installed on Saturday
