@@ -56,7 +56,7 @@ enum MenuBarMode: String, CaseIterable, Identifiable {
         hotspotNetworks = d.stringArray(forKey: "hotspotNetworks") ?? []
         phoneEnabled = d.bool(forKey: "phoneEnabled")
         phoneTopic = d.string(forKey: "phoneTopic") ?? ""
-        retentionDays = d.object(forKey: "retentionDays") as? Int ?? 30
+        retentionDays = min(d.object(forKey: "retentionDays") as? Int ?? 30, 90) // all history ends at three months
     }
 
     var capBytes: UInt64 { UInt64(max(capGB, 0) * 1_000_000_000) }
@@ -172,6 +172,7 @@ final class Monitor {
             checkWeekly(now)
             checkPhoneReport(now)
             store.pruneMinutes(keepDays: settings.retentionDays, now: now)
+            store.pruneHistory(now: now)
         }
     }
 

@@ -4,6 +4,7 @@
 
 - **Alerts on your phone:** unusual uploads, hotspot use and data cap alerts can also go to the free ntfy app. Turn it on in Settings.
 - **Full weekly report on your phone:** total, change from the week before, every day, top apps, unusual activity and average internet speed.
+- **History is now kept for 3 months:** older usage, speed tests and alerts are deleted automatically. Export from History first if you want to keep them.
 
 ## 0.4.0
 

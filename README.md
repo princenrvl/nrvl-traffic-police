@@ -51,7 +51,7 @@ Needs macOS 14 or later, on Apple silicon or Intel. The app lives in the menu ba
 
 ## Privacy
 
-Usage data stays on your Mac, in `~/Library/Application Support/TrafficPolice`. The app contacts GitHub to check for and download updates. If you turn on phone alerts, app names and data amounts are sent through [ntfy.sh](https://ntfy.sh) to a topic only you should know; this is off by default. Location access is optional and used only to read your Wi-Fi network name.
+Usage data stays on your Mac, in `~/Library/Application Support/TrafficPolice`, and is deleted after 3 months. The app contacts GitHub to check for and download updates. If you turn on phone alerts, app names and data amounts are sent through [ntfy.sh](https://ntfy.sh) to a topic only you should know; this is off by default. Location access is optional and used only to read your Wi-Fi network name.
 
 ## How it counts
 

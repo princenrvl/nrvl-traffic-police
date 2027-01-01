@@ -43,6 +43,23 @@ final class WeeklyAndHotspotTests: XCTestCase {
         }
     }
 
+    func testHistoryOlderThanThreeMonthsIsDeleted() throws {
+        try withStore { s, _ in
+            let now = date(5, 15, 14), old = date(2, 14, 23), kept = date(2, 15, 0)
+            for d in [old, kept, now] {
+                s.record(at: d, network: "Home", rows: [(app("Safari"), 100, 0)])
+                s.recordSpeed(SpeedResult(date: d, down: 1, up: 1, latencyMs: nil, responsiveness: nil, rpm: nil, bytes: 0), network: "Home")
+                s.recordAlert("x", at: d)
+            }
+            s.pruneHistory(now: now)
+            s.pruneHistory(now: now)
+            XCTAssertEqual(s.total(from: date(1, 1), to: date(6, 1)).total, 200)
+            XCTAssertEqual(s.apps(from: date(1, 1), to: date(6, 1), minuteLevel: true).first?.usage.total, 200)
+            XCTAssertEqual(s.speedTests().map(\.result.date), [now, kept])
+            XCTAssertEqual(s.alerts(from: date(1, 1), to: date(6, 1)).map(\.date), [kept, now])
+        }
+    }
+
     func testFullReport() throws {
         try withStore { s, _ in
             s.record(at: date(1, 4, 10), network: "Secret Wi-Fi", rows: [(app("Safari"), 100_000_000, 0)])

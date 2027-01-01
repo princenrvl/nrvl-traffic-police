@@ -798,8 +798,8 @@ struct SettingsView: View {
                 }
             }
             Section("Storage") {
-                Stepper("Keep minute detail for \(s.retentionDays) days", value: $s.retentionDays, in: 7...365)
-                Text("Hourly history is kept forever, on this Mac.").font(.caption).foregroundStyle(.secondary)
+                Stepper("Keep minute detail for \(s.retentionDays) days", value: $s.retentionDays, in: 7...90)
+                Text("History is kept on this Mac for 3 months, then deleted. To keep older records, export them from History").font(.caption).foregroundStyle(.secondary)
                 Button("Show database in Finder") { NSWorkspace.shared.activateFileViewerSelecting([m.dbURL]) }
             }
         }

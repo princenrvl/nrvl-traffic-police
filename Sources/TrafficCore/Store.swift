@@ -97,6 +97,16 @@ public final class Store {
         run("DELETE FROM minute_usage WHERE minute < ?1", [Int64(now.timeIntervalSince1970 / 60) - Int64(keepDays) * 1440])
     }
 
+    /// Deletes usage, speed tests and alerts from before the last three months, in whole days.
+    public func pruneHistory(now: Date = Date()) {
+        let cutoff = cal.startOfDay(for: cal.date(byAdding: .month, value: -3, to: now)!)
+        let time = Int64(cutoff.timeIntervalSince1970)
+        run("DELETE FROM hour_usage WHERE hour < ?1", [hourKey(cutoff)])
+        run("DELETE FROM minute_usage WHERE minute < ?1", [time / 60])
+        run("DELETE FROM speed_tests WHERE time < ?1", [time])
+        run("DELETE FROM alerts WHERE time < ?1", [time])
+    }
+
     // MARK: alerts, kept for the weekly report
 
     public func recordAlert(_ title: String, at date: Date) {
